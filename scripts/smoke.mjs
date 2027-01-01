@@ -46,7 +46,7 @@ async function proof(fields) {
 
 try {
   assert.equal((await api('health')).storage, 'reachable');
-  const text = `临时取件站真实存储验证 ${Date.now()}`;
+  const text = `Drop 临时快传真实存储验证 ${Date.now()}`;
   const receipt = await api('send', await proof({ kind: 'text', text }));
   receipts.push(receipt);
   assert.match(receipt.code, /^\d{4}$/);
