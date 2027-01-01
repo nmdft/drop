@@ -1,28 +1,32 @@
 (() => {
   const input = document.getElementById('code');
-  const entry = input.closest('.code-entry');
-  const slots = [...entry.querySelectorAll('.code-slots span')];
-
-  function render() {
-    const focused = document.activeElement === input;
-    const start = input.selectionStart ?? input.value.length;
-    const end = input.selectionEnd ?? start;
-    slots.forEach((slot, index) => {
-      slot.textContent = input.value[index] || '';
-      slot.classList.toggle('filled', Boolean(input.value[index]));
-      slot.classList.toggle('active', focused && (start === end ? index === Math.min(start, 3) : index >= start && index < end));
-    });
-  }
-
+  const entry = input?.closest('.code-entry');
+  const slots = entry ? [...entry.querySelectorAll('.code-slots span')] : [];
+  if (!input || !entry || slots.length !== 4) return;
   entry.classList.add('enhanced');
-  for (const event of ['input', 'focus', 'blur', 'keyup', 'select']) input.addEventListener(event, render);
-  input.addEventListener('click', event => {
-    const index = slots.findIndex(slot => event.clientX <= slot.getBoundingClientRect().right);
-    const position = Math.min(index < 0 ? 4 : index, input.value.length);
-    input.setSelectionRange(position, position);
-    render();
+  let lastAutoCode = '';
+  const sync = () => {
+    const digits = input.value.replace(/\D/g, '').slice(0, 4);
+    if (input.value !== digits) input.value = digits;
+    const focused = document.activeElement === input;
+    const active = Math.min(digits.length, 3);
+    slots.forEach((slot, index) => {
+      slot.textContent = digits[index] || '';
+      slot.classList.toggle('filled', index < digits.length);
+      slot.classList.toggle('active', focused && index === active);
+    });
+    if (digits.length < 4) lastAutoCode = '';
+    if (digits.length === 4 && digits !== lastAutoCode) {
+      lastAutoCode = digits;
+      input.form?.requestSubmit();
+    }
+  };
+  input.addEventListener('input', sync);
+  input.addEventListener('focus', () => {
+    sync();
+    input.setSelectionRange(input.value.length, input.value.length);
   });
-  input.form.addEventListener('reset', () => requestAnimationFrame(render));
-  window.addEventListener('pageshow', render);
-  render();
+  input.addEventListener('blur', sync);
+  input.addEventListener('drop', event => event.preventDefault());
+  sync();
 })();

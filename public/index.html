@@ -6,9 +6,10 @@
   <meta name="description" content="Drop 临时取件站：用四位取件码，临时传递一个文件或一段文字。">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="alternate icon" href="favicon.ico" type="image/x-icon">
-  <title>Drop 临时取件站｜文件与文字取件</title>
+  <title>Drop 临时取件站</title>
   <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
+  <script src="qr.js" defer></script>
   <script src="app.js" defer></script>
   <script src="code-input.js" defer></script>
 </head>
@@ -33,37 +34,50 @@
     <section class="panel send-panel" aria-labelledby="send-heading">
       <div class="panel-top">
         <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m-4 4 4-4 4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></span>
-        <h2 id="send-heading">发送内容</h2>
+        <h2 id="send-heading">发送</h2>
       </div>
-      <form id="send-form">
+      <form id="send-form" class="panel-body">
         <div id="composer" class="composer">
-          <div class="text-box"><textarea id="text" placeholder="粘贴文字、链接或笔记…" aria-label="要传递的文字"></textarea></div>
+          <div class="text-box"><textarea id="text" placeholder="输入或粘贴文字、截图…" aria-label="要传递的文字"></textarea></div>
           <div class="file-slot">
             <label id="file-picker" class="file-picker">
               <span class="file-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M12 12v6m-3-3h6"/></svg></span>
-              <span class="file-copy"><span id="file-label">拖入文件或点击选择</span><span id="file-limit" class="file-limit">最多 300 MB</span></span>
+              <span class="file-copy"><span id="file-label">拖入、粘贴或选择文件</span><span id="file-limit" class="file-limit">≤ 300 MB</span></span>
               <span class="file-plus" aria-hidden="true">＋</span>
               <input id="file" type="file" aria-label="选择文件">
             </label>
             <button id="clear-file" class="clear-file" type="button" hidden aria-label="移除文件">×</button>
           </div>
         </div>
-        <div class="send-options"><label for="duration"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>取件码有效期</label><select id="duration"><option value="3600">1 小时</option><option value="10800">3 小时</option><option value="86400">1 天</option><option value="259200">3 天</option></select></div>
-        <button class="primary action-button" id="send-button" type="submit"><span>生成取件码</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>
+        <div class="send-footer">
+          <div class="send-options">
+            <label for="duration"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>有效期</label>
+            <select id="duration"><option value="3600">1 小时</option><option value="10800">3 小时</option><option value="86400">1 天</option><option value="259200">3 天</option></select>
+          </div>
+          <button class="primary action-button" id="send-button" type="submit"><span>生成取件码</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>
+        </div>
       </form>
-      <p id="send-notice" class="notice" role="status" aria-live="polite"></p>
       <progress id="send-progress" max="1" value="0" hidden aria-label="上传进度"></progress>
+      <p id="send-notice" class="notice" role="status" aria-live="polite"></p>
       <div id="receipt" class="receipt" hidden>
-        <span class="eyebrow">已准备好</span>
-        <div class="code" id="receipt-code"></div>
-        <p id="receipt-expiry" class="detail"></p>
-        <input id="receipt-link" class="small-input" readonly aria-label="取件链接">
-        <div class="actions"><button id="copy-code" type="button">复制取件码</button><button id="copy-link" type="button">复制链接</button></div>
-        <details><summary>撤销这次分享</summary><input id="revoke-link" class="small-input" readonly aria-label="撤销链接"><div class="actions"><button id="copy-revoke" type="button">复制撤销链接</button><button id="revoke-button" class="danger" type="button">立即撤销</button></div></details>
+        <div class="receipt-top">
+          <div class="receipt-meta">
+            <span class="eyebrow">取件码</span>
+            <div class="code" id="receipt-code"></div>
+            <p id="receipt-expiry" class="detail"></p>
+          </div>
+          <button id="receipt-qr" class="qr-box" type="button" title="扫码直达 · 点击复制链接" aria-label="取件二维码，点击复制链接"></button>
+        </div>
+        <div class="actions">
+          <button id="copy-code" type="button">复制取件码</button>
+          <button id="copy-link" type="button">复制链接</button>
+          <button id="send-again" type="button">再发一份</button>
+          <button id="revoke-button" class="danger" type="button">撤销</button>
+        </div>
       </div>
     </section>
 
-    <section class="panel pickup-panel" aria-labelledby="pickup-heading">
+    <section id="pickup-panel" class="panel pickup-panel" aria-labelledby="pickup-heading">
       <div class="panel-top">
         <span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 4v12m-4-4 4 4 4-4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></span>
         <h2 id="pickup-heading">取件</h2>
@@ -83,16 +97,18 @@
           <button id="pickup-button" class="primary action-button" type="submit"><span>打开内容</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>
         </form>
       </div>
+      <progress id="pickup-progress" max="1" value="0" hidden aria-label="下载进度"></progress>
       <p id="pickup-notice" class="notice" role="status" aria-live="polite"></p>
       <div id="received" class="received" hidden>
-        <h3 id="received-name"></h3><p id="received-detail" class="detail"></p>
+        <h3 id="received-name"></h3>
+        <p id="received-detail" class="detail"></p>
         <div class="received-text-wrap"><pre id="received-text" hidden></pre><button id="copy-text" type="button" hidden>复制</button></div>
-        <button id="download-button" class="primary" type="button" hidden>下载文件</button>
+        <button id="download-button" class="primary action-button" type="button" hidden><span>下载文件</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v12m-4-4 4 4 4-4M5 18h14"/></svg></button>
       </div>
     </section>
   </div>
 
-  <footer><span>到期删除停止领取，请勿上传敏感内容</span></footer>
+  <footer><span>到期自动失效 · 请勿上传敏感内容</span></footer>
 </main>
 </body>
 </html>
