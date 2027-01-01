@@ -1,8 +1,8 @@
 const element = id => document.getElementById(id);
 const bytes = size => size < 1000000 ? `${(size / 1000).toFixed(1)} KB` : `${(size / 1000000).toFixed(1)} MB`;
 const shortTime = timestamp => new Date(timestamp).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-const UPLOAD_CONCURRENCY = 6;
-const DOWNLOAD_CONCURRENCY = 6;
+const UPLOAD_CONCURRENCY = 3;
+const DOWNLOAD_CONCURRENCY = 4;
 const PROOF_TTL_MS = 8 * 60000;
 
 let sending = false;
