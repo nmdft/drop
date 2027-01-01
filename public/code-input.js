@@ -5,16 +5,25 @@
   if (!input || !entry || slots.length !== 4) return;
   entry.classList.add('enhanced');
   let lastAutoCode = '';
+  let prevLen = 0;
   const sync = () => {
     const digits = input.value.replace(/\D/g, '').slice(0, 4);
     if (input.value !== digits) input.value = digits;
     const focused = document.activeElement === input;
     const active = Math.min(digits.length, 3);
     slots.forEach((slot, index) => {
-      slot.textContent = digits[index] || '';
+      const ch = digits[index] || '';
+      const added = ch && index >= prevLen;
+      slot.textContent = ch;
       slot.classList.toggle('filled', index < digits.length);
       slot.classList.toggle('active', focused && index === active);
+      if (added) {
+        slot.classList.remove('pop');
+        void slot.offsetWidth;
+        slot.classList.add('pop');
+      }
     });
+    prevLen = digits.length;
     if (digits.length < 4) lastAutoCode = '';
     if (digits.length === 4 && digits !== lastAutoCode) {
       lastAutoCode = digits;
