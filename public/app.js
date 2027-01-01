@@ -1,10 +1,14 @@
 const element = id => document.getElementById(id);
 const bytes = size => size < 1000000 ? `${(size / 1000).toFixed(1)} KB` : `${(size / 1000000).toFixed(1)} MB`;
 const date = timestamp => new Date(timestamp).toLocaleString('zh-CN', { hour12: false });
+const UPLOAD_CONCURRENCY = 4;
+const PROOF_TTL_MS = 8 * 60000;
+
 let sending = false;
 let receiving;
 let latestReceipt;
 let limits;
+let preparedProof;
 
 async function api(action, body) {
   const response = await fetch(`/api/${action}`, body === undefined ? {} : {
@@ -31,7 +35,7 @@ async function refreshStatus() {
 function solveProof(challenge) {
   return new Promise((resolve, reject) => {
     const worker = new Worker('proof-worker.js');
-    const timer = setTimeout(() => { worker.terminate(); reject(new Error('计算验证超时，请重试。')); }, 120000);
+    const timer = setTimeout(() => { worker.terminate(); reject(new Error('计算验证超时，请重试。')); }, 60000);
     worker.onmessage = ({ data }) => {
       if (data.working) return;
       clearTimeout(timer);
@@ -44,9 +48,50 @@ function solveProof(challenge) {
   });
 }
 
+function warmProof() {
+  const createdAt = Date.now();
+  const promise = api('challenge', {})
+    .then(async challenge => ({ token: challenge.token, nonce: await solveProof(challenge), createdAt }))
+    .catch(() => undefined);
+  preparedProof = { promise, createdAt };
+}
+
+async function takeProof() {
+  if (preparedProof && Date.now() - preparedProof.createdAt < PROOF_TTL_MS) {
+    const pending = preparedProof.promise;
+    preparedProof = undefined;
+    const ready = await pending;
+    if (ready) return ready;
+  }
+  const challenge = await api('challenge', {});
+  return { token: challenge.token, nonce: await solveProof(challenge) };
+}
+
+async function uploadPart(uploadToken, index, part) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const response = await fetch(`/api/part?index=${index}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Upload-Token': uploadToken },
+      body: part,
+    });
+    const output = await response.json();
+    if (response.ok) return;
+    if (response.status < 500 || attempt === 2) throw new Error(output.error || '上传失败。');
+    await new Promise(resolve => setTimeout(resolve, 600));
+  }
+}
+
 async function copy(value, messageId) {
   try { await navigator.clipboard.writeText(value); notice(messageId, '已复制。'); }
   catch { notice(messageId, '复制失败，请手动选中内容复制。', true); }
+}
+
+function clearFile() {
+  element('file').value = '';
+  element('file-label').textContent = '拖入文件或点击选择';
+  element('file-picker').classList.remove('selected');
+  element('clear-file').hidden = true;
+  element('file-limit').textContent = limits ? `最多 ${bytes(limits.maxFileBytes)}` : '最多 300 MB';
 }
 
 element('file').addEventListener('change', () => {
@@ -61,16 +106,8 @@ element('file').addEventListener('change', () => {
 element('text').addEventListener('input', () => {
   if (element('file').files.length) clearFile();
 });
-
-function clearFile() {
-  element('file').value = '';
-  element('file-label').textContent = '拖入文件或点击选择';
-  element('file-picker').classList.remove('selected');
-  element('clear-file').hidden = true;
-  element('file-limit').textContent = limits ? `最多 ${bytes(limits.maxFileBytes)}` : '最多 300 MB';
-}
-
 element('clear-file').addEventListener('click', clearFile);
+
 for (const eventName of ['dragenter', 'dragover']) element('composer').addEventListener(eventName, event => { event.preventDefault(); element('composer').classList.add('dragging'); });
 for (const eventName of ['dragleave', 'drop']) element('composer').addEventListener(eventName, event => { event.preventDefault(); element('composer').classList.remove('dragging'); });
 element('composer').addEventListener('drop', event => {
@@ -97,28 +134,27 @@ element('send-form').addEventListener('submit', async event => {
     const kind = file ? 'file' : 'text';
     if (kind === 'file' && (file.size === 0 || file.size > (limits?.maxFileBytes ?? 300000000))) throw new Error('文件不能为空或超过当前大小限制。');
     if (kind === 'text' && (!text || new TextEncoder().encode(text).byteLength > 1000000)) throw new Error('请粘贴文字，或选择一个文件。');
-    notice('send-notice', '正在进行匿名发送计算验证，请稍候…');
-    const challenge = await api('challenge', {});
-    const nonce = await solveProof(challenge);
-    notice('send-notice', '正在预留空间…');
-    let result = await api('send', { kind, duration: Number(element('duration').value), challengeToken: challenge.token, nonce, ...(kind === 'file' ? { name: file.name, size: file.size } : { text }) });
+    notice('send-notice', '正在发送…');
+    const proof = await takeProof();
+    let result = await api('send', { kind, duration: Number(element('duration').value), challengeToken: proof.token, nonce: proof.nonce, ...(kind === 'file' ? { name: file.name, size: file.size } : { text }) });
     if (kind === 'file') {
       uploadToken = result.uploadToken;
-      for (let index = 0; index < result.parts; index += 1) {
-        notice('send-notice', `正在上传 ${index + 1} / ${result.parts} 个分块…`);
-        const part = file.slice(index * result.chunkBytes, Math.min(file.size, (index + 1) * result.chunkBytes));
-        let success = false;
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          const response = await fetch(`/api/part?index=${index}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Upload-Token': uploadToken }, body: part });
-          const output = await response.json();
-          if (response.ok) { success = true; break; }
-          if (response.status < 500 || attempt === 2) throw new Error(output.error || '上传失败。');
-          await new Promise(resolve => setTimeout(resolve, 1000));
+      let nextIndex = 0;
+      let uploaded = 0;
+      const workerCount = Math.min(UPLOAD_CONCURRENCY, result.parts);
+      notice('send-notice', `正在上传 0 / ${result.parts} 个分块…`);
+      await Promise.all(Array.from({ length: workerCount }, async () => {
+        while (nextIndex < result.parts) {
+          const index = nextIndex;
+          nextIndex += 1;
+          const part = file.slice(index * result.chunkBytes, Math.min(file.size, (index + 1) * result.chunkBytes));
+          await uploadPart(uploadToken, index, part);
+          uploaded += 1;
+          element('send-progress').value = uploaded / result.parts;
+          notice('send-notice', `正在上传 ${uploaded} / ${result.parts} 个分块…`);
         }
-        if (!success) throw new Error('上传失败。');
-        element('send-progress').value = (index + 1) / result.parts;
-      }
-      notice('send-notice', '正在确认文件完整性并生成取件码…');
+      }));
+      notice('send-notice', '正在生成取件码…');
       result = await api('complete', { token: uploadToken });
     }
     committed = true;
@@ -138,6 +174,7 @@ element('send-form').addEventListener('submit', async event => {
   } finally {
     sending = false;
     element('send-button').disabled = false;
+    warmProof();
   }
 });
 
@@ -222,6 +259,7 @@ async function init() {
       catch (error) { notice('send-notice', error.message, true); }
     }
   }
+  warmProof();
   await refreshStatus();
 }
 init();

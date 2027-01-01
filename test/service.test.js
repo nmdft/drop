@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createService, DAY, handle, LIMITS, MB, readBody, sign, verify } from '../lib/service.js';
+import { createService, DAY, handle, hasLeadingZeroBits, LIMITS, MB, readBody, sign, verify } from '../lib/service.js';
 import { exclusive } from '../lib/storage.js';
 
 class MemoryStore {
@@ -32,7 +32,7 @@ function fixture(options = {}) {
     let nonce = 0;
     while (true) {
       const digest = createHash('sha256').update(`${challenge.salt}:${nonce}`).digest();
-      if (digest[0] === 0 && digest[1] === 0 && digest[2] < 128) break;
+      if (hasLeadingZeroBits(digest, challenge.difficulty)) break;
       nonce += 1;
     }
     return { kind: 'text', text: '你好，另一台电脑！', duration: 3600, challengeToken: challenge.token, nonce, ...fields };
@@ -209,6 +209,15 @@ test('stale lock fails closed rather than overwriting state', async () => {
   await store.setJSON('locks/stale', { identity: 'stale', choosing: false, number: 1 });
   await assert.rejects(exclusive(store, () => assert.fail('Must not enter'), { timeout: 5, pause: 1 }));
   assert.equal((await store.list({ prefix: 'locks/' })).blobs.length, 1);
+});
+
+test('expired lock older than staleMs is automatically reclaimed', async () => {
+  const store = new MemoryStore();
+  const now = 1_000_000;
+  await store.setJSON('locks/expired', { identity: 'expired', choosing: false, number: 1, started: now - 180001 });
+  const result = await exclusive(store, async () => 'recovered', { timeout: 50, pause: 1, staleMs: 180000, now: () => now });
+  assert.equal(result, 'recovered');
+  assert.equal((await store.list({ prefix: 'locks/' })).blobs.length, 0);
 });
 
 test('Makers parsed body override preserves raw JSON and binary size checks', async () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { getStore } from '@edgeone/pages-blob';
-import { createService, MB } from '../lib/service.js';
+import { createService, hasLeadingZeroBits, MB } from '../lib/service.js';
 
 const storeOptions = { name: 'pickup-drop', consistency: 'strong', projectId: process.env.EDGEONE_PROJECT_ID, token: process.env.EDGEONE_PAGES_API_TOKEN };
 const services = Array.from({ length: 3 }, () => createService({ store: getStore(storeOptions), secret: process.env.SITE_SECRET, cleanupSecret: process.env.CLEANUP_SECRET }));
@@ -13,7 +13,7 @@ function input(service, fields, ip) {
   let nonce = 0;
   while (true) {
     const digest = createHash('sha256').update(`${challenge.salt}:${nonce}`).digest();
-    if (digest[0] === 0 && digest[1] === 0 && digest[2] < 128) break;
+    if (hasLeadingZeroBits(digest, challenge.difficulty)) break;
     nonce += 1;
   }
   return { ...fields, duration: 3600, challengeToken: challenge.token, nonce };

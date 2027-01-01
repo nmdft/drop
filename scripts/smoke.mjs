@@ -34,7 +34,11 @@ async function proof(fields) {
   let nonce = 0;
   while (true) {
     const digest = createHash('sha256').update(`${challenge.salt}:${nonce}`).digest();
-    if (digest[0] === 0 && digest[1] === 0 && digest[2] < 128) break;
+    const bits = challenge.difficulty;
+    const full = bits >> 3;
+    let ok = true;
+    for (let i = 0; i < full; i += 1) if (digest[i] !== 0) { ok = false; break; }
+    if (ok && ((bits & 7) === 0 || digest[full] < (1 << (8 - (bits & 7))))) break;
     nonce += 1;
   }
   return { ...fields, duration: 3600, challengeToken: challenge.token, nonce };
